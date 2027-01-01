@@ -5223,17 +5223,18 @@ render();
 }
 </script>
 
-<div id="upd" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--blue);color:var(--on-blue);padding:10px 16px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.2);z-index:9;font-size:15px;cursor:pointer">New questions available — tap to refresh</div>
+<div id="upd" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--blue);color:var(--on-blue);padding:10px 16px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.2);z-index:9;font-size:15px;cursor:pointer">New lessons are ready. Tap to refresh.</div>
 <script>
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(reg => {
-    const show = w => { const b = document.getElementById('upd'); b.style.display = 'block'; b.onclick = () => w.postMessage('skipWaiting'); };
-    if (reg.waiting && navigator.serviceWorker.controller) show(reg.waiting);
-    reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) show(w); }); });
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
   }).catch(() => {});
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  // a new version is ready: refresh by itself on the front pages, but never in the middle of a lesson or game
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloaded) return; reloaded = true;
+    if (document.querySelector('#guest, #toLessons')) return location.reload();
+    const b = document.getElementById('upd'); b.style.display = 'block'; b.onclick = () => location.reload(); });
 }
 </script>
 </body>
