@@ -34,7 +34,7 @@ button:disabled{opacity:.45;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .primary{background:var(--blue);border-color:var(--blue);color:var(--on-blue);font-weight:500}
 .link{border:0;background:none;color:var(--blue);padding:8px 4px;text-decoration:underline;text-underline-offset:3px}
-select,input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:16px}
+select,input[type=text],input[type=password]{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:16px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px}
 .note{background:var(--blue-soft);border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:18px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:12px}
@@ -1701,9 +1701,9 @@ function render() {
   if (v === 'play') return ({q: viewPlay, make: viewMake, magic: viewGridPuzzle, pyramid: viewGridPuzzle, higher: viewHigher, bingo: viewBingo, battle: viewBattle, exam: viewExam, write: viewWrite})[st.game.type]();
   if (v === 'examdone') return viewExamDone();
   if (v === 'done') return viewDone();
-  if (v === 'parent') return viewParent();
+  if (v === 'parent') return parentOpen ? viewParent() : viewLock();
 }
-const go = (view, extra) => { try { speakTok++; window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {} Object.assign(st, extra || {}, {view}); render(); window.scrollTo(0, 0); };
+const go = (view, extra) => { if (view !== 'parent') parentOpen = false; try { speakTok++; window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {} Object.assign(st, extra || {}, {view}); render(); window.scrollTo(0, 0); };
 const noteHtml = () => (loadNote ? `<div class="note">${esc(loadNote)}</div>` : '') + (saveErr ? `<div class="note">${esc(saveErr)}</div>` : '');
 const topBar = (frac) => `<div class="top"><button id="stop">✕ Stop</button><select id="glvl" aria-label="Level">${GRADES.map((x, i) => `<option value="${i}" ${i === st.cfg.g ? 'selected' : ''}>${x}</option>`).join('')}</select><div class="prog"><i style="width:${frac * 100}%"></i></div><div class="timer" id="timer">${fmt((Date.now() - st.game.t0) / 1000)}</div></div>`;
 function bindTop() {
@@ -2145,6 +2145,57 @@ function bindExport() {
   };
 }
 
+
+/* ---------- parent password (kept on this device only) ---------- */
+let parentOpen = false, lockMode = '', lockTimer = null;
+const PW_KEY = 'kl.parentPw', PW_RESET = 'kl.pwResetAt';
+const pwGet = () => { try { return JSON.parse(localStorage.getItem(PW_KEY)); } catch (e) { return null; } };
+async function pwHash(pw, salt) {
+  const txt = salt + '|' + pw;
+  if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  let a = 5381, c = 52711; for (let i = 0; i < txt.length; i++) { const k = txt.charCodeAt(i); a = (a * 33) ^ k; c = (c * 31 + k) | 0; } return 'f' + (a >>> 0).toString(16) + (c >>> 0).toString(16);
+}
+async function pwSet(pw) { const salt = Math.random().toString(36).slice(2, 12); localStorage.setItem(PW_KEY, JSON.stringify({salt, hash: await pwHash(pw, salt)})); }
+function armLock() { clearTimeout(lockTimer); lockTimer = setTimeout(() => { if (st.view === 'parent') { parentOpen = false; render(); } }, 10 * 60 * 1000); }
+['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { if (parentOpen) armLock(); }, {passive: true}));
+function viewLock() {
+  const saved = pwGet(), setup = !saved || lockMode === 'change';
+  let body;
+  if (lockMode === 'forgot') body = `<p>This removes the parent password on this device. Children and results are kept.</p>
+      <p class="small muted">The dashboard will show the date the password was removed, so you’ll know if it was done without you.</p>
+      <div class="row" style="justify-content:flex-start"><button class="primary" id="doreset">Remove password</button><button id="cancel">Cancel</button></div>`;
+  else if (setup) body = `<p class="small muted" style="margin-top:0">${lockMode === 'change' ? 'Choose a new password.' : 'Set a password so only a parent can open the dashboard. It’s saved on this device only, so set one on each device.'}</p>
+      <form id="pwf" class="inline" style="flex-direction:column;align-items:stretch;gap:10px;max-width:340px">
+        <input type="password" id="pw1" placeholder="New password (at least 4 characters)" autocomplete="new-password" aria-label="New password" required minlength="4">
+        <input type="password" id="pw2" placeholder="Type it again" autocomplete="new-password" aria-label="Type the password again" required>
+        <div class="row" style="justify-content:flex-start"><button class="primary" type="submit">Save password</button>${lockMode === 'change' ? '<button type="button" id="cancel">Cancel</button>' : ''}</div></form>`;
+  else body = `<form id="pwf" class="inline" style="flex-direction:column;align-items:stretch;gap:10px;max-width:340px">
+        <input type="password" id="pw1" placeholder="Parent password" autocomplete="current-password" aria-label="Parent password" required>
+        <div class="row" style="justify-content:flex-start"><button class="primary" type="submit">Open dashboard</button></div></form>
+      <p class="small"><button class="link" id="forgot">Forgot password?</button></p>`;
+  app.innerHTML = `<div class="bar"><div><h1>Parent dashboard</h1><p class="muted">${setup && lockMode !== 'forgot' ? 'Set a parent password' : 'For parents only'}</p></div><button class="link" id="back">Back to players</button></div>
+    <div class="card">${body}<p class="small" id="pwMsg" role="alert" style="color:var(--red,#b3261e)"></p></div>`;
+  const msg = t => { document.getElementById('pwMsg').textContent = t; };
+  document.getElementById('back').onclick = () => { lockMode = ''; go('who'); };
+  const c = document.getElementById('cancel'); if (c) c.onclick = () => { if (lockMode === 'change') { lockMode = ''; parentOpen = true; armLock(); } else lockMode = ''; render(); };
+  const fg = document.getElementById('forgot'); if (fg) fg.onclick = () => { lockMode = 'forgot'; render(); };
+  const dr = document.getElementById('doreset'); if (dr) dr.onclick = () => { localStorage.removeItem(PW_KEY); localStorage.setItem(PW_RESET, new Date().toISOString()); lockMode = ''; render(); };
+  const f = document.getElementById('pwf'); if (!f) return;
+  document.getElementById('pw1').focus();
+  f.onsubmit = async e => {
+    e.preventDefault(); const p1 = document.getElementById('pw1').value;
+    if (setup) {
+      const p2 = document.getElementById('pw2').value;
+      if (p1.length < 4) return msg('Use at least 4 characters.');
+      if (p1 !== p2) return msg('The two passwords don’t match.');
+      await pwSet(p1); lockMode = ''; parentOpen = true; armLock(); render();
+    } else {
+      if (await pwHash(p1, saved.salt) === saved.hash) { parentOpen = true; armLock(); render(); }
+      else { msg('That password isn’t right.'); document.getElementById('pw1').value = ''; document.getElementById('pw1').focus(); }
+    }
+  };
+}
+
 /* ---------- parent dashboard ---------- */
 let confirmDel = null;
 function viewParent() {
@@ -2155,6 +2206,9 @@ function viewParent() {
       <input type="text" id="nname" placeholder="First name" maxlength="30" aria-label="First name" required>
       <select id="ngrade" aria-label="Level">${GRADES.map((g, i) => `<option value="${i}" ${i === 3 ? 'selected' : ''}>${g}</option>`).join('')}</select>
       <button class="primary">Add</button></form></div>`;
+  const rs = localStorage.getItem(PW_RESET);
+  html += `<div class="card"><b>Parent password</b><p class="small muted" style="margin:6px 0 10px">${rs ? `The password was removed on ${new Date(rs).toLocaleString('en-AU', {dateStyle: 'medium', timeStyle: 'short'})} and a new one has been set since. If that wasn’t you, change it now.` : 'The dashboard locks when you leave it, or after 10 minutes without use.'}</p>
+    <div class="inline"><button id="chpw">Change password</button><button id="lockNow">Lock now</button>${rs ? '<button id="okReset">That was me</button>' : ''}</div></div>`;
   html += `<div class="card"><b>Results on this device</b><p class="small muted" style="margin:6px 0 10px">Results are saved on each device separately. Export them to keep a copy, open them in a spreadsheet, or combine devices by importing the file on one device.</p>
     <div class="inline"><button id="expj">Export results (file)</button><button id="expc">Export as spreadsheet (CSV)</button><label class="chip" style="display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;cursor:pointer;border:1px solid var(--line);border-radius:12px;background:var(--card)">Import from another device<input type="file" id="imp" accept=".json,application/json" style="display:none"></label></div><p class="small" id="ioMsg"></p></div>`;
   if (!kids.length) html += '<p class="muted">No children yet. Add one above to start saving results.</p>';
@@ -2186,6 +2240,9 @@ function viewParent() {
   app.innerHTML = html;
   document.getElementById('back').onclick = () => go('who');
   bindExport();
+  document.getElementById('chpw').onclick = () => { lockMode = 'change'; parentOpen = false; render(); };
+  document.getElementById('lockNow').onclick = () => { parentOpen = false; go('who'); };
+  const okr = document.getElementById('okReset'); if (okr) okr.onclick = () => { localStorage.removeItem(PW_RESET); render(); };
   const f = document.getElementById('addf');
   if (f) f.onsubmit = async e => { e.preventDefault(); const name = document.getElementById('nname').value.trim(); if (!name) return;
     const grade = +document.getElementById('ngrade').value;
