@@ -1,5 +1,5 @@
 // Kids Learning offline copy. The version changes whenever the app changes.
-const CACHE = 'kids-learning-46c2a08828';
+const CACHE = 'kids-learning-9f1587a38a';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 // cache: 'reload' skips the browser's own saved copy, so an old page is never stored as the new one
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))))); });
